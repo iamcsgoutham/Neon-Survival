@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Neon Survival</title>
+<style>
+body {
+  margin:0;
+  overflow:hidden;
+  background:#020617;
+  font-family:Arial;
+  cursor:none;
+}
+
+canvas { display:block; }
+
+/* MENU */
+#menu {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  text-align:center;
+  color:white;
+}
+
+h1 {
+  font-size:50px;
+  color:cyan;
+  text-shadow:0 0 20px cyan;
+}
+
+button {
+  padding:15px 30px;
+  margin:10px;
+  font-size:18px;
+  cursor:pointer;
+  border:none;
+  border-radius:10px;
+  background:cyan;
+  color:black;
+  font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<div id="menu">
+  <h1>⚡ Neon Survival</h1>
+  <p>Survive as long as you can...</p>
+  <button onclick="startGame('survival')">Survival Mode</button>
+  <button onclick="startGame('hard')">Hard Mode</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+let canvas = document.getElementById("game");
+let ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let mode = "";
+let gameStarted = false;
+
+let player = {x:canvas.width/2,y:canvas.height/2,size:20,speed:5,health:100};
+let bullets = [];
+let enemies = [];
+
+let score = 0;
+let timeSurvived = 0;
+let highScore = localStorage.getItem("highscore") || 0;
+
+let spawnRate = 1000;
+let gameOver = false;
+
+let mouse = {x:0,y:0};
+document.addEventListener("mousemove", e=>{
+  mouse.x = e.clientX;
+  mouse.y = e.clientY;
+});
+
+let keys = {};
+document.addEventListener("keydown", e=>keys[e.key.toLowerCase()] = true);
+document.addEventListener("keyup", e=>keys[e.key.toLowerCase()] = false);
+
+// shooting (hard mode)
+document.addEventListener("click", ()=>{
+  if (mode !== "hard" || gameOver) return;
+
+  let angle = Math.atan2(mouse.y-player.y, mouse.x-player.x);
+
+  bullets.push({
+    x:player.x,
+    y:player.y,
+    dx:Math.cos(angle)*10,
+    dy:Math.sin(angle)*10
+  });
+});
+
+// start
+function startGame(selectedMode){
+  mode = selectedMode;
+  document.getElementById("menu").style.display="none";
+  gameStarted = true;
+  spawnLoop();
+  timerLoop();
+}
+
+// spawn enemies
+function spawnEnemy(){
+  let x = Math.random()*canvas.width;
+  let y = Math.random()*canvas.height;
+  enemies.push({x,y,size:20,speed:1.5 + Math.random()});
+}
+
+function spawnLoop(){
+  if (gameOver) return;
+
+  spawnEnemy();
+
+  if (mode==="survival"){
+    spawnRate *= 0.97;
+  } else {
+    spawnRate = 400;
+  }
+
+  setTimeout(spawnLoop, spawnRate);
+}
+
+// timer
+function timerLoop(){
+  if (gameOver) return;
+  timeSurvived++;
+  setTimeout(timerLoop,1000);
+}
+
+// update
+function update(){
+  if (!gameStarted || gameOver) return;
+
+  if (keys["w"]) player.y -= player.speed;
+  if (keys["s"]) player.y += player.speed;
+  if (keys["a"]) player.x -= player.speed;
+  if (keys["d"]) player.x += player.speed;
+
+  bullets.forEach((b,i)=>{
+    b.x+=b.dx; b.y+=b.dy;
+    if (b.x<0||b.y<0||b.x>canvas.width||b.y>canvas.height){
+      bullets.splice(i,1);
+    }
+  });
+
+  enemies.forEach((z,zi)=>{
+    let angle = Math.atan2(player.y-z.y, player.x-z.x);
+    z.x += Math.cos(angle)*z.speed;
+    z.y += Math.sin(angle)*z.speed;
+
+    let dx = player.x - z.x;
+    let dy = player.y - z.y;
+
+    if (Math.sqrt(dx*dx+dy*dy) < player.size){
+      player.health -= 0.5;
+      if (player.health<=0) gameOver=true;
+    }
+
+    bullets.forEach((b,bi)=>{
+      let dx = b.x-z.x;
+      let dy = b.y-z.y;
+      if (Math.sqrt(dx*dx+dy*dy) < z.size){
+        enemies.splice(zi,1);
+        bullets.splice(bi,1);
+        score++;
+      }
+    });
+  });
+}
+
+// draw
+function draw(){
+  ctx.fillStyle="#020617";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  if (!gameStarted) return;
+
+  // player glow
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = "cyan";
+
+  ctx.fillStyle="cyan";
+  ctx.beginPath();
+  ctx.arc(player.x,player.y,player.size,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+
+  // enemies
+  ctx.fillStyle="red";
+  enemies.forEach(z=>{
+    ctx.beginPath();
+    ctx.arc(z.x,z.y,z.size,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  // bullets
+  ctx.fillStyle="yellow";
+  bullets.forEach(b=>{
+    ctx.beginPath();
+    ctx.arc(b.x,b.y,5,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  // UI
+  ctx.fillStyle="white";
+  ctx.font="18px Arial";
+
+  if (mode==="survival"){
+    ctx.fillText("Time: "+timeSurvived,20,30);
+    ctx.fillText("High: "+highScore,20,60);
+  } else {
+    ctx.fillText("Score: "+score,20,30);
+  }
+
+  // health
+  ctx.fillStyle="red";
+  ctx.fillRect(20,80,150,10);
+  ctx.fillStyle="lime";
+  ctx.fillRect(20,80,player.health*1.5,10);
+
+  // 🎯 CROSSHAIR
+  ctx.strokeStyle="cyan";
+  ctx.lineWidth=2;
+  ctx.shadowBlur=10;
+  ctx.shadowColor="cyan";
+
+  ctx.beginPath();
+  ctx.arc(mouse.x,mouse.y,15,0,Math.PI*2);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(mouse.x-20,mouse.y);
+  ctx.lineTo(mouse.x-5,mouse.y);
+  ctx.moveTo(mouse.x+5,mouse.y);
+  ctx.lineTo(mouse.x+20,mouse.y);
+  ctx.moveTo(mouse.x,mouse.y-20);
+  ctx.lineTo(mouse.x,mouse.y-5);
+  ctx.moveTo(mouse.x,mouse.y+5);
+  ctx.lineTo(mouse.x,mouse.y+20);
+  ctx.stroke();
+
+  ctx.shadowBlur=0;
+
+  // game over
+  if (gameOver){
+    if (mode==="survival" && timeSurvived > highScore){
+      localStorage.setItem("highscore", timeSurvived);
+    }
+
+    ctx.fillStyle="rgba(0,0,0,0.7)";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    ctx.fillStyle="white";
+    ctx.font="50px Arial";
+    ctx.fillText("GAME OVER", canvas.width/2-150, canvas.height/2);
+
+    ctx.font="20px Arial";
+    ctx.fillText("Click to Restart", canvas.width/2-80, canvas.height/2+40);
+  }
+}
+
+// restart
+canvas.addEventListener("click", ()=>{
+  if (gameOver) location.reload();
+});
+
+// loop
+function loop(){
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>
